@@ -1,10 +1,12 @@
-# Будильник для Supabase: раз в 3 дня обращается к базе, чтобы бесплатный проект не уснул.
+# Будильник для Supabase: дважды в день обращается к базе, чтобы бесплатный проект не уснул.
+# Supabase считает проект активным, если к базе обращаются несколько раз каждый день.
 # Адрес и ключ берутся из index.html, вводить их ещё раз не нужно.
 name: Будильник Supabase
 
 on:
   schedule:
-    - cron: '23 7 */3 * *'   # примерно раз в 3 дня, в 10:23 по Москве
+    - cron: '23 7 * * *'     # каждый день около 10:23 по Москве
+    - cron: '41 19 * * *'    # и около 22:41 по Москве
   workflow_dispatch:         # кнопка «Run workflow» для ручной проверки
 
 permissions:
@@ -14,7 +16,7 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 1
 
@@ -31,15 +33,18 @@ jobs:
           if key.startswith('eyJ'):
               h['Authorization'] = 'Bearer ' + key
           body = json.dumps({'p_name': 'будильник', 'p_pin': 'keepalive-ping'}).encode()
-          req = urllib.request.Request(url + '/rest/v1/rpc/load_progress', data=body, headers=h, method='POST')
-          try:
-              print('Ответ базы:', urllib.request.urlopen(req, timeout=60).read()[:200].decode())
-          except urllib.error.HTTPError as e:
-              text = e.read().decode(errors='replace')
-              if 'wrong_pin' in text:
-                  print('База ответила (имя занято другим PIN) - это тоже считается активностью.')
-              else:
-                  sys.exit(f'Ошибка {e.code}: {text[:300]}')
+          import time
+          for i in range(3):   # несколько запросов за раз
+              req = urllib.request.Request(url + '/rest/v1/rpc/load_progress', data=body, headers=h, method='POST')
+              try:
+                  print('Ответ базы:', urllib.request.urlopen(req, timeout=60).read()[:200].decode())
+              except urllib.error.HTTPError as e:
+                  text = e.read().decode(errors='replace')
+                  if 'wrong_pin' in text:
+                      print('База ответила (имя занято другим PIN) - это тоже считается активностью.')
+                  else:
+                      sys.exit(f'Ошибка {e.code}: {text[:300]}\nЕсли проект на паузе, нажмите Resume project в панели Supabase.')
+              time.sleep(5)
           EOF
 
       - name: Не дать GitHub отключить будильник
